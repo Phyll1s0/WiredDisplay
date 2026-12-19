@@ -4,7 +4,8 @@ enum FrameRenderer {
   // ScreenCaptureKit describes the source from the top left. Core Image
   // uses a lower-left origin. Convert once before scaling to display pixels.
   static func make(
-    source: CIImage, area: CGRect, screen: CGRect, mode: Sizing, zoom: CGFloat, sharp: Bool
+    source: CIImage, area: CGRect, screen: CGRect, mode: Sizing, zoom: CGFloat, sharp: Bool,
+    flipVertical: Bool = false
   ) -> CIImage? {
     let crop = CGRect(
       x: area.minX, y: source.extent.height - area.maxY, width: area.width, height: area.height
@@ -30,9 +31,10 @@ enum FrameRenderer {
       }
     }
     let placed = resized.transformed(by: CGAffineTransform(translationX: dest.minX, y: dest.minY))
-    // CIContext.render(to: MTLTexture) writes row zero at the bottom
-    // of the CI image. A CAMetalLayer presents that row at the top.
+    // Our AppKit-hosted Metal layer already presents CI images upright.
+    // Do not invert the frame based on the row order of an offscreen texture.
     let frame = placed.composited(over: CIImage(color: .black)).cropped(to: screen)
+    guard flipVertical else { return frame }
     return frame.transformed(
       by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: screen.height))
   }

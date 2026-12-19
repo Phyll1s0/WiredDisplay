@@ -24,7 +24,6 @@ final class TypingPanel: NSPanel {
 }
 final class PassiveCanvas: NSView {
   var reveal: (() -> Void)?
-  var original: (() -> Void)?
   var tracking: NSTrackingArea?
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -38,5 +37,5 @@ final class PassiveCanvas: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func mouseEntered(with event: NSEvent) { reveal?() }
   override func mouseMoved(with event: NSEvent) { reveal?() }
-  override func mouseDown(with event: NSEvent) { original?() }
+  override func mouseDown(with event: NSEvent) { reveal?() }
 }

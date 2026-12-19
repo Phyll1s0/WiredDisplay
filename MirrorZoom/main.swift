@@ -16,6 +16,7 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     labels: ["完整", "裁切", "拉伸", "原像素"], trackingMode: .selectOne, target: nil, action: nil)
   let trim = NSButton(checkboxWithTitle: "去边框", target: nil, action: nil)
   let sharpen = NSButton(checkboxWithTitle: "锐化", target: nil, action: nil)
+  let flip = NSButton(checkboxWithTitle: "上下翻转", target: nil, action: nil)
   let zoomText = NSTextField(labelWithString: "100%")
   let start = NSButton(title: "选择镜像窗口", target: nil, action: nil)
   var zoom: CGFloat = 1
@@ -80,7 +81,6 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     stage.title = "镜像放大 · 键盘直连"
     canvas.wantsLayer = true
     canvas.addSubview(feed.display)
-    canvas.original = { [weak self] in self?.collapse() }
     canvas.reveal = { [weak self] in self?.reveal() }
     controls.orientation = .horizontal
     controls.spacing = 8
@@ -102,16 +102,18 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     zoomText.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
     zoomText.alignment = .center
     zoomText.widthAnchor.constraint(equalToConstant: 42).isActive = true
-    for b in [trim, sharpen] {
-      b.state = .on
+    for b in [trim, sharpen, flip] {
+      b.state = b === flip ? .off : .on
       b.target = self
       b.action = #selector(enhancements)
       b.refusesFirstResponder = true
     }
+    flip.toolTip = "仅翻转预览的上下方向，原窗口不变。再次点按可恢复。"
     trim.toolTip = "仅在已识别的横屏窗口中隐藏苹果标题栏和边框。关闭即可显示整个原窗口。"
     sharpen.toolTip = "放大时轻微增强文字和轮廓的对比度。"
     for child in [
-      info, sizes, trim, sharpen, button("−", "-"), zoomText, button("+", "+"), button("原窗点按", "o"),
+      info, sizes, trim, sharpen, flip, button("−", "-"), zoomText, button("+", "+"),
+      button("原窗点按", "o"),
       button("结束", "x"),
     ] as [NSView] { controls.addArrangedSubview(child) }
     canvas.addSubview(controls)
@@ -140,7 +142,7 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
       self, selector: #selector(screenChanged),
       name: NSApplication.didChangeScreenParametersNotification, object: nil)
     window.center()
-    welcome("先在苹果镜像按 ⌘ + 切到较大，再选择窗口，横屏可铺满屏幕宽度。")
+    welcome("请先确认苹果原窗画面完整。若有绿块或重影，请断开镜像。")
     NSApp.activate(ignoringOtherApps: true)
   }
   func inlay(_ v: NSView) {
@@ -188,6 +190,7 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     applyMode()
   }
   @objc func enhancements() {
+    feed.display.flipVertical = flip.state == .on
     feed.display.sharpen = sharpen.state == .on
     feed.display.trim = trim.state == .on
     updateReadout()
@@ -277,6 +280,8 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     stage.orderOut(nil)
     badge.orderOut(nil)
     phoneSize = .zero
+    flip.state = .off
+    feed.display.flipVertical = false
     title.stringValue = "大屏看手机，键盘直接输入"
     desc.stringValue = "锁定 iPhone，在苹果的「iPhone 镜像」里连好手机。\n回到这里，选择镜像窗口。需要打字时先在原窗口点选输入框。"
     hint.stringValue = message
@@ -296,7 +301,7 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     guard first else { return }
     session = true
     title.stringValue = "镜像已连接"
-    desc.stringValue = "键盘直接输入到苹果镜像。选择「原像素」可以减少文字缩放。\n点大屏回到苹果原窗，选中输入框，再点右下角「回到大屏」。"
+    desc.stringValue = "键盘直接输入到苹果镜像。选择「原像素」可以减少文字缩放。\n单击画面只显示工具栏。选「原窗点按」操作手机，再点「回到大屏」。"
     updateReadout()
     start.title = "回到大屏"
     DispatchQueue.main.async { [weak self] in if self?.session == true { self?.expand() } }

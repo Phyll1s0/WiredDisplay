@@ -16,6 +16,7 @@ final class PixelView: NSView {
   var zoom: CGFloat = 1
   var trim = true
   var sharpen = true
+  var flipVertical = false
   var visibleArea: CGRect { trim ? Placement.phone(in: area) : area }
   var pixels: CGSize { visibleArea.size }
 
@@ -59,7 +60,8 @@ final class PixelView: NSView {
     let screen = CGRect(origin: .zero, size: pixels)
     guard
       let image = FrameRenderer.make(
-        source: source, area: visibleArea, screen: screen, mode: mode, zoom: zoom, sharp: sharpen),
+        source: source, area: visibleArea, screen: screen, mode: mode, zoom: zoom, sharp: sharpen,
+        flipVertical: flipVertical),
       let cmd = queue.makeCommandBuffer(), let drawable = metal.nextDrawable()
     else { return }
     context.render(
