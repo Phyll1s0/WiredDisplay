@@ -1,47 +1,59 @@
 import CoreGraphics
 import Foundation
 
-@main
-struct PlacementTests {
-  static func equal(_ a: CGFloat, _ b: CGFloat, line: UInt = #line) {
-    precondition(abs(a - b) < 0.01, "Mismatch at \(line): \(a) vs \(b)")
+@main struct PlacementTests {
+  static func near(_ a: CGFloat, _ b: CGFloat, _ epsilon: CGFloat = 0.001, line: UInt = #line) {
+    precondition(abs(a - b) <= epsilon, "Mismatch at \(line): \(a) vs \(b)")
   }
   static func main() {
-    let square = CGSize(width: 2048, height: 2048)
-    let mac = CGSize(width: 1470, height: 923)
-    // Both portrait and landscape windows can be letterboxed on the backing surface.
-    for region in [
-      CGRect(x: 128, y: 0, width: 256, height: 512),
-      CGRect(x: 0, y: 128, width: 512, height: 256),
-      CGRect(x: 0, y: 0, width: 256, height: 512),
-      CGRect(x: 0, y: 0, width: 512, height: 256),
-      CGRect(x: 0, y: 0, width: 512, height: 512),
+    for screen in [
+      CGSize(width: 2940, height: 1846), CGSize(width: 2560, height: 1664),
+      CGSize(width: 1470, height: 923),
     ] {
-      for style in [Sizing.fit, .fill, .stretch] {
-        let result = Placement.frame(surface: square, content: region, view: mac, mode: style)
-        let visible = CGRect(
-          x: result.minX + region.minX * result.width / 512,
-          y: result.minY + (512 - region.maxY) * result.height / 512,
-          width: result.width * region.width / 512, height: result.height * region.height / 512)
-        equal(visible.midX, mac.width / 2)
-        equal(visible.midY, mac.height / 2)
-        let x = visible.width / mac.width
-        let y = visible.height / mac.height
-        switch style {
-        case .fit: equal(max(x, y), 1)
-        case .fill: equal(min(x, y), 1)
-        case .stretch:
-          equal(x, 1)
-          equal(y, 1)
+      for source in [
+        CGSize(width: 636, height: 1402), CGSize(width: 820, height: 1796),
+        CGSize(width: 1342, height: 696), CGSize(width: 1736, height: 880),
+        CGSize(width: 2556, height: 1180), CGSize(width: 1179, height: 2556),
+      ] {
+        for mode in [Sizing.fit, .fill, .stretch, .native] {
+          let target = Placement.target(source: source, view: screen, mode: mode)
+          near(target.midX, screen.width / 2, 0.51)
+          near(target.midY, screen.height / 2, 0.51)
+          if mode != .stretch { near(target.width / target.height, source.width / source.height) }
+          if mode == .fit || mode == .native {
+            precondition(
+              target.minX >= (-0.5) && target.maxX <= screen.width + 0.5 && target.minY >= (-0.5)
+                && target.maxY <= screen.height + 0.5)
+          }
+          if mode == .native {
+            precondition(target.width <= source.width && target.height <= source.height)
+          }
+          if mode == .fill {
+            precondition(
+              target.width >= screen.width - 0.01 && target.height >= screen.height - 0.01)
+          }
+          if mode == .stretch { precondition(target.size == screen) }
         }
-        if style != .stretch { equal(visible.width / visible.height, region.width / region.height) }
-        let zoomed = Placement.frame(
-          surface: square, content: region, view: mac, mode: style, zoom: 1.3)
-        equal(zoomed.width, 1.3 * result.width)
-        equal(zoomed.height, 1.3 * result.height)
+        for offset in [CGPoint.zero, CGPoint(x: 200, y: 34)] {
+          let region = CGRect(origin: offset, size: source)
+          let points = region.applying(CGAffineTransform(scaleX: 0.5, y: 0.5))
+          precondition(
+            Placement.crop(area: points, scale: 2, surface: CGSize(width: 3000, height: 3000))
+              == region)
+        }
       }
     }
-    precondition(Placement.frame(surface: .zero, content: .zero, view: mac, mode: .fit) == .zero)
-    print("PASS: fit, crop, stretch, zoom, rotation and empty input")
+    for window in [
+      CGRect(x: 16, y: 24, width: 636, height: 1402), CGRect(x: 0, y: 0, width: 1200, height: 640),
+      CGRect(x: 0, y: 0, width: 1704, height: 788),
+    ] {
+      precondition(Placement.phone(in: window) == window)
+    }
+    let box = CGSize(width: 2048, height: 2048)
+    let landscape = CGRect(x: 353, y: 676, width: 1342, height: 696)
+    precondition(Placement.crop(area: landscape, scale: 2, surface: box) == landscape)
+    precondition(Placement.target(source: .zero, view: box, mode: .fit) == .zero)
+    FrameRendererTests.run()
+    print("PASS: portrait and landscape bounds, backing pixels, aspect ratios and centering")
   }
 }

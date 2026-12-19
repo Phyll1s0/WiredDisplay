@@ -5,7 +5,8 @@ import ScreenCaptureKit
 let mirrorID = "com.apple.ScreenContinuity"
 
 final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelegate, SCStreamOutput {
-  let layer = AVSampleBufferDisplayLayer()
+  let display = PixelView(frame: .zero)
+  private(set) var owner: pid_t?
   private let picker = SCContentSharingPicker.shared
   private var current: SCStream?
   private var lastContent = CGRect.zero
@@ -21,7 +22,6 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
     picker.defaultConfiguration = config
     picker.add(self)
     picker.isActive = true
-    layer.videoGravity = .resize
   }
   func present() { picker.present(using: .window) }
   func finish() {
@@ -34,14 +34,15 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
     let previous = current
     current = nil
     previous?.stopCapture(completionHandler: nil)
-    layer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+    display.clear()
+    owner = nil
     lastContent = .zero
   }
   func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
-    DispatchQueue.main.async { if self.current == nil { self.notice?("已取消选择。按 R 可以重新选择镜像窗口。") } }
+    DispatchQueue.main.async { if self.current == nil { self.notice?("已取消选择。请重新选择镜像窗口。") } }
   }
   func contentSharingPickerStartDidFailWithError(_ error: Error) {
-    DispatchQueue.main.async { if self.current == nil { self.notice?("系统选取器未能启动，请按 R 重试。") } }
+    DispatchQueue.main.async { if self.current == nil { self.notice?("系统选取器未能启动，请再次点「选择镜像窗口」。") } }
   }
   func contentSharingPicker(
     _ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?
@@ -56,14 +57,16 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
       notice?("请选择苹果的「iPhone 镜像」窗口。其他窗口不会显示。")
       return
     }
+    owner = filter.includedWindows[0].owningApplication?.processID
     accepted?()
     let config = SCStreamConfiguration()
     let pointSize = filter.contentRect.size
     let natural = max(pointSize.width, pointSize.height) * CGFloat(filter.pointPixelScale)
-    let side = min(3072, max(1440, Int(ceil(natural / 2)) * 2))
+    let side = min(4096, max(2048, Int(ceil(natural / 2)) * 2))
     config.width = side
     config.height = side
-    config.scalesToFit = true
+    config.captureResolution = .best
+    config.scalesToFit = false
     config.preservesAspectRatio = true
     config.ignoreShadowsSingleWindow = true
     config.showsCursor = false
@@ -77,7 +80,7 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
       try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
     } catch {
       stop()
-      notice?("未能建立预览，请按 R 重选。")
+      notice?("未能建立预览，请重新选择镜像窗口。")
       return
     }
     timeout = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
@@ -90,7 +93,7 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
       DispatchQueue.main.async {
         guard let self = self, let s = s, self.current === s else { return }
         self.stop()
-        self.notice?("系统未能开始共享此窗口，请按 R 重试。")
+        self.notice?("系统未能开始共享此窗口，请再次点「选择镜像窗口」。")
       }
     }
   }
@@ -98,7 +101,7 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
     DispatchQueue.main.async {
       guard self.current === stream else { return }
       self.stop()
-      self.notice?("窗口共享已结束。按 R 可重新选择。")
+      self.notice?("窗口共享已结束。请重新选择镜像窗口。")
     }
   }
   func stream(
@@ -115,19 +118,14 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
     guard let rawRect = info[.contentRect] as? NSDictionary,
       let area = CGRect(dictionaryRepresentation: rawRect), !area.isEmpty
     else { return }
-    let renderer = layer.sampleBufferRenderer
-    if renderer.status == .failed || renderer.requiresFlushToResumeDecoding { renderer.flush() }
-    guard renderer.isReadyForMoreMediaData else { return }
-    if let a = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true)
-      as? [NSMutableDictionary]
-    {
-      a.first?[kCMSampleAttachmentKey_DisplayImmediately] = true
-    }
-    renderer.enqueue(sample)
-    if lastContent != area {
+    let scale = (info[.scaleFactor] as? NSNumber)?.doubleValue ?? 1
+    let pixels = Placement.crop(area: area, scale: scale, surface: size)
+    guard !pixels.isEmpty else { return }
+    if lastContent != pixels {
       timeout?.invalidate()
-      lastContent = area
-      geometry?(size, area)
+      lastContent = pixels
+      geometry?(size, pixels)
     }
+    display.display(buffer, content: pixels)
   }
 }

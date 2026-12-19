@@ -1,90 +1,89 @@
-import AVFoundation
 import AppKit
 
 final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
-  let feed = WindowFeed(), canvas = Surface(), controls = NSStackView(), intro = NSStackView()
-  let frame = NSWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 810, height: 496),
-    styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
-    backing: .buffered, defer: false)
+  let feed = WindowFeed()
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 710, height: 436),
+    styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered,
+    defer: false)
+  let stage = TypingPanel(), canvas = PassiveCanvas(), badge = TypingPanel()
+  let controls = NSStackView(), intro = NSStackView()
   let hint = NSTextField(labelWithString: "")
+  let title = NSTextField(labelWithString: "")
+  let desc = NSTextField(labelWithString: "")
+  let info = NSTextField(labelWithString: "")
   let sizes = NSSegmentedControl(
-    labels: ["完整", "裁切铺满", "拉伸铺满"], trackingMode: .selectOne, target: nil, action: nil)
+    labels: ["完整", "裁切", "拉伸", "原像素"], trackingMode: .selectOne, target: nil, action: nil)
+  let trim = NSButton(checkboxWithTitle: "去边框", target: nil, action: nil)
+  let sharpen = NSButton(checkboxWithTitle: "锐化", target: nil, action: nil)
   let zoomText = NSTextField(labelWithString: "100%")
-  var content = CGRect.zero, surface = CGSize.zero
+  let start = NSButton(title: "选择镜像窗口", target: nil, action: nil)
   var zoom: CGFloat = 1
   var idle: Timer?
-  var active = false
-  var fullscreen: Bool { frame.styleMask.contains(.fullScreen) }
-  func applicationDidFinishLaunching(_ notification: Notification) {
+  var session = false, expanded = false
+  var phoneSize = CGSize.zero
+  var target: NSScreen?
+  var owner: NSRunningApplication? {
+    guard let pid = feed.owner, let app = NSRunningApplication(processIdentifier: pid),
+      app.bundleIdentifier == mirrorID
+    else { return nil }
+    return app
+  }
+  func applicationDidFinishLaunching(_ note: Notification) {
     NSApp.appearance = NSAppearance(named: .darkAqua)
+    let bar = NSMenu()
+    let item = NSMenuItem()
     let menu = NSMenu()
-    let main = NSMenu()
-    let actions = NSMenu(title: "显示")
-    let appItem = NSMenuItem()
-    let actionItem = NSMenuItem()
-    menu.addItem(appItem)
-    menu.addItem(actionItem)
-    appItem.submenu = main
-    actionItem.submenu = actions
-    main.addItem(
+    bar.addItem(item)
+    item.submenu = menu
+    menu.addItem(
       withTitle: "退出镜像放大", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-    for (name, key) in [
-      ("打开 iPhone 镜像", "o"), ("选择窗口", "r"), ("全屏 / 窗口", "f"), ("完整画面", "1"), ("裁切铺满", "2"),
-      ("拉伸铺满", "3"), ("放大", "="), ("缩小", "-"), ("重置缩放", "0"),
-    ] {
-      let item = actions.addItem(
-        withTitle: name, action: #selector(menuChoice(_:)), keyEquivalent: key)
-      item.target = self
-    }
-    actions.addItem(.separator())
-    actions.addItem(
-      withTitle: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-    NSApp.mainMenu = menu
-    frame.delegate = self
-    frame.title = "镜像放大"
-    frame.titlebarAppearsTransparent = true
-    frame.titleVisibility = .hidden
-    frame.minSize = NSSize(width: 704, height: 388)
-    frame.collectionBehavior = [.fullScreenPrimary]
-    frame.acceptsMouseMovedEvents = true
-    frame.backgroundColor = .black
-    frame.contentView = canvas
-    canvas.wantsLayer = true
-    canvas.layer?.masksToBounds = true
-    canvas.layer?.addSublayer(feed.layer)
-    canvas.resize = { [weak self] in self?.layout() }
-    canvas.press = { [weak self] in self?.key($0) }
-    canvas.hover = { [weak self] in self?.reveal() }
+    NSApp.mainMenu = bar
+    window.delegate = self
+    window.title = "镜像放大"
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.backgroundColor = NSColor(srgbRed: 0.055, green: 0.066, blue: 0.10, alpha: 1)
+    let root = NSView()
+    window.contentView = root
     intro.orientation = .vertical
-    intro.spacing = 16
+    intro.spacing = 17
     let icon = NSImageView(
       image: NSImage(systemSymbolName: "macbook.and.iphone", accessibilityDescription: nil)!)
-    icon.contentTintColor = NSColor(srgbRed: 0.65, green: 0.72, blue: 1, alpha: 1)
+    icon.contentTintColor = NSColor(srgbRed: 0.65, green: 0.74, blue: 1, alpha: 1)
     icon.imageScaling = .scaleProportionallyUpOrDown
-    icon.widthAnchor.constraint(equalToConstant: 94).isActive = true
-    icon.heightAnchor.constraint(equalToConstant: 68).isActive = true
-    let title = NSTextField(labelWithString: "把 iPhone 镜像放到全屏")
-    title.font = .systemFont(ofSize: 25, weight: .semibold)
-    let desc = NSTextField(
-      labelWithString: "锁定 iPhone，先在苹果的「iPhone 镜像」里连好手机。\n回到这里，选择刚才的镜像窗口。画面仅在这台 Mac 上预览。")
-    desc.alignment = .center
+    icon.widthAnchor.constraint(equalToConstant: 90).isActive = true
+    icon.heightAnchor.constraint(equalToConstant: 64).isActive = true
+    title.font = .systemFont(ofSize: 24, weight: .semibold)
     desc.font = .systemFont(ofSize: 15)
-    desc.textColor = .secondaryLabelColor
-    let open = button("打开 iPhone 镜像", "o")
-    let select = button("选择镜像窗口", "r")
-    open.controlSize = .large
-    select.controlSize = .large
-    select.bezelColor = NSColor.systemIndigo
-    let buttons = NSStackView(views: [open, select])
-    buttons.spacing = 12
     hint.font = .systemFont(ofSize: 13)
-    hint.textColor = .secondaryLabelColor
-    hint.alignment = .center
+    for v in [desc, hint] {
+      v.alignment = .center
+      v.textColor = .secondaryLabelColor
+      v.maximumNumberOfLines = 4
+    }
+    let open = button("打开 iPhone 镜像", "o")
+    start.target = self
+    start.action = #selector(begin)
+    start.keyEquivalent = "\r"
+    open.controlSize = .large
+    start.controlSize = .large
+    let buttons = NSStackView(views: [open, start])
+    buttons.spacing = 12
     for v in [icon, title, desc, buttons, hint] { intro.addArrangedSubview(v) }
-    center(intro, atBottom: false)
+    root.addSubview(intro)
+    intro.translatesAutoresizingMaskIntoConstraints = false
+    intro.centerXAnchor.constraint(equalTo: root.centerXAnchor).isActive = true
+    intro.centerYAnchor.constraint(equalTo: root.centerYAnchor).isActive = true
+    stage.contentView = canvas
+    stage.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+    stage.title = "镜像放大 · 键盘直连"
+    canvas.wantsLayer = true
+    canvas.addSubview(feed.display)
+    canvas.original = { [weak self] in self?.collapse() }
+    canvas.reveal = { [weak self] in self?.reveal() }
     controls.orientation = .horizontal
-    controls.spacing = 7
+    controls.spacing = 8
     controls.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
     controls.wantsLayer = true
     controls.layer?.backgroundColor = NSColor(white: 0.12, alpha: 0.96).cgColor
@@ -94,130 +93,231 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     sizes.selectedSegment = 0
     sizes.target = self
     sizes.action = #selector(sizeChoice(_:))
+    sizes.refusesFirstResponder = true
+    for (i, label) in ["保持比例，显示完整画面", "等比铺满，边缘会被裁掉", "非等比铺满，画面会变形", "原始像素，超出屏幕时等比缩小"].enumerated() {
+      sizes.setToolTip(label, forSegment: i)
+    }
+    info.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+    info.textColor = NSColor(srgbRed: 0.52, green: 0.91, blue: 0.83, alpha: 1)
     zoomText.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
     zoomText.alignment = .center
-    zoomText.widthAnchor.constraint(equalToConstant: 40).isActive = true
-    for child in [
-      sizes, button("−", "-"), zoomText, button("+", "="), button("原窗口", "o"), button("重选", "r"),
-      button("全屏", "f"),
-    ] as [NSView] {
-      controls.addArrangedSubview(child)
+    zoomText.widthAnchor.constraint(equalToConstant: 42).isActive = true
+    for b in [trim, sharpen] {
+      b.state = .on
+      b.target = self
+      b.action = #selector(enhancements)
+      b.refusesFirstResponder = true
     }
-    center(controls, atBottom: true)
+    trim.toolTip = "仅在已识别的横屏窗口中隐藏苹果标题栏和边框。关闭即可显示整个原窗口。"
+    sharpen.toolTip = "放大时轻微增强文字和轮廓的对比度。"
+    for child in [
+      info, sizes, trim, sharpen, button("−", "-"), zoomText, button("+", "+"), button("原窗点按", "o"),
+      button("结束", "x"),
+    ] as [NSView] { controls.addArrangedSubview(child) }
+    canvas.addSubview(controls)
+    controls.translatesAutoresizingMaskIntoConstraints = false
+    controls.centerXAnchor.constraint(equalTo: canvas.centerXAnchor).isActive = true
+    controls.bottomAnchor.constraint(equalTo: canvas.bottomAnchor, constant: -24).isActive = true
+    let pill = NSStackView(views: [button("回到大屏", "b"), button("结束", "x")])
+    pill.edgeInsets = NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10)
+    pill.wantsLayer = true
+    inlay(pill)
+    badge.contentView = pill
+    badge.title = "镜像放大 · 原窗口"
+    badge.isOpaque = false
+    badge.backgroundColor = .clear
     feed.prepare()
     feed.notice = { [weak self] in self?.welcome($0) }
-    feed.accepted = { [weak self] in self?.welcome("正在读取镜像画面…") }
-    feed.geometry = { [weak self] size, rect in self?.show(size, rect) }
-    welcome("需要点按手机时，按 Tab 回到原窗口。")
-    frame.center()
-    focus()
+    feed.accepted = { [weak self] in self?.welcome("正在接收苹果镜像画面…") }
+    feed.geometry = { [weak self] _, rect in self?.show(rect.size) }
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(foreground), name: NSWorkspace.didActivateApplicationNotification,
+      object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(spaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification,
+      object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(screenChanged),
+      name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    window.center()
+    welcome("先在苹果镜像按 ⌘ + 切到较大，再选择窗口，横屏可铺满屏幕宽度。")
+    NSApp.activate(ignoringOtherApps: true)
   }
-  func center(_ v: NSView, atBottom: Bool) {
-    canvas.addSubview(v)
-    v.translatesAutoresizingMaskIntoConstraints = false
-    v.centerXAnchor.constraint(equalTo: canvas.centerXAnchor).isActive = true
-    if atBottom {
-      v.bottomAnchor.constraint(equalTo: canvas.bottomAnchor, constant: -24).isActive = true
-    } else {
-      v.centerYAnchor.constraint(equalTo: canvas.centerYAnchor).isActive = true
-    }
+  func inlay(_ v: NSView) {
+    v.layer?.backgroundColor = NSColor(white: 0.12, alpha: 0.95).cgColor
+    v.layer?.cornerRadius = 15
   }
   func button(_ label: String, _ key: String) -> NSButton {
     let b = NSButton(title: label, target: self, action: #selector(clicked(_:)))
     b.identifier = NSUserInterfaceItemIdentifier(key)
     b.bezelStyle = .rounded
-    b.toolTip = label + "  " + key.uppercased()
+    b.refusesFirstResponder = true
     return b
   }
-  @objc func clicked(_ b: NSButton) { key(b.identifier!.rawValue) }
-  @objc func menuChoice(_ m: NSMenuItem) { key(m.keyEquivalent) }
-  @objc func sizeChoice(_ s: NSSegmentedControl) { key(String(s.selectedSegment + 1)) }
-  func focus() {
-    frame.makeKeyAndOrderFront(nil)
-    frame.makeFirstResponder(canvas)
-    NSApp.activate(ignoringOtherApps: true)
-  }
-  func original() {
-    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: mirrorID) {
-      NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+  @objc func begin() {
+    if session {
+      expand()
     } else {
-      hint.stringValue = "系统中没有找到苹果的 iPhone 镜像。"
+      target = window.screen
+      feed.present()
+    }
+  }
+  @objc func clicked(_ b: NSButton) {
+    switch b.identifier?.rawValue {
+    case "o":
+      if session {
+        collapse()
+        owner?.activate(options: [])
+      } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: mirrorID) {
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+      }
+    case "b": expand()
+    case "x":
+      feed.stop()
+      welcome("已结束本地预览。")
+      NSApp.activate(ignoringOtherApps: true)
+    case "+", "-":
+      if sizes.selectedSegment == 3 { sizes.selectedSegment = 0 }
+      zoom = min(3, max(0.5, zoom + (b.identifier?.rawValue == "+" ? 0.05 : -0.05)))
+      applyMode()
+    default: break
+    }
+  }
+  @objc func sizeChoice(_ s: NSSegmentedControl) {
+    zoom = 1
+    applyMode()
+  }
+  @objc func enhancements() {
+    feed.display.sharpen = sharpen.state == .on
+    feed.display.trim = trim.state == .on
+    updateReadout()
+    applyMode()
+  }
+  func updateReadout() {
+    let original = CGRect(origin: .zero, size: phoneSize)
+    let phone = Placement.phone(in: original)
+    trim.isEnabled = phone != original
+    let size = feed.display.trim ? phone.size : phoneSize
+    info.stringValue = "\(Int(size.width)) × \(Int(size.height))"
+    if session {
+      hint.stringValue = "来源 \(info.stringValue) 像素 · 切到其他应用时隐藏大屏，关闭此窗口结束。"
+    }
+  }
+  func applyMode() {
+    feed.display.mode = Sizing(rawValue: sizes.selectedSegment) ?? .fit
+    feed.display.zoom = zoom
+    zoomText.stringValue = String(Int((100 * zoom).rounded())) + "%"
+    feed.display.drawFrame()
+    reveal()
+  }
+  func expand() {
+    guard let app = owner else {
+      welcome("请先重新连接 iPhone 镜像。")
+      return
+    }
+    expanded = true
+    if app.isActive {
+      sync()
+    } else {
+      NSApp.yieldActivation(to: app)
+      app.activate(options: [])
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.sync() }
+    }
+  }
+  func collapse() {
+    expanded = false
+    sync()
+  }
+  @objc func foreground() { sync() }
+  @objc func spaceChanged() { sync() }
+  @objc func screenChanged() {
+    target = NSScreen.main
+    sync()
+  }
+  func sync() {
+    guard session, let app = owner, app.isActive,
+      NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+      let screen = target ?? NSScreen.main
+    else {
+      stage.orderOut(nil)
+      badge.orderOut(nil)
+      return
+    }
+    let bounds = screen.frame
+    if expanded {
+      badge.orderOut(nil)
+      let rect = bounds
+      stage.setFrame(rect, display: true)
+      feed.display.frame = canvas.bounds
+      stage.orderFrontRegardless()
+      feed.display.drawFrame()
+      let pixels = feed.display.convertToBacking(feed.display.bounds).size
+      let visible = feed.display.pixels
+      if pixels.width > 0 && visible.width > 0 {
+        let rect = Placement.target(
+          source: visible, view: pixels, mode: feed.display.mode, zoom: zoom)
+        hint.stringValue =
+          "来源 \(info.stringValue) → 大屏 \(Int(rect.width.rounded())) × \(Int(rect.height.rounded())) 像素 · 切换应用自动隐藏"
+      }
+      reveal()
+    } else {
+      stage.orderOut(nil)
+      let size = badge.contentView!.fittingSize
+      let rect = screen.visibleFrame
+      badge.setFrame(
+        NSRect(
+          x: rect.maxX - size.width - 24, y: rect.minY + 24, width: size.width, height: size.height),
+        display: true)
+      badge.orderFrontRegardless()
     }
   }
   func welcome(_ message: String) {
-    idle?.invalidate()
-    active = false
-    intro.isHidden = false
-    controls.isHidden = true
-    feed.layer.isHidden = true
+    session = false
+    expanded = false
+    stage.orderOut(nil)
+    badge.orderOut(nil)
+    phoneSize = .zero
+    title.stringValue = "大屏看手机，键盘直接输入"
+    desc.stringValue = "锁定 iPhone，在苹果的「iPhone 镜像」里连好手机。\n回到这里，选择镜像窗口。需要打字时先在原窗口点选输入框。"
     hint.stringValue = message
-    frame.title = "镜像放大"
-    canvas.layer?.backgroundColor =
-      NSColor(srgbRed: 0.055, green: 0.066, blue: 0.10, alpha: 1).cgColor
-    frame.makeFirstResponder(canvas)
+    start.title = "选择镜像窗口"
+    window.makeKeyAndOrderFront(nil)
   }
-  func show(_ size: CGSize, _ rect: CGRect) {
-    surface = size
-    content = rect
-    layout()
-    frame.title = "镜像放大 · " + (rect.width > rect.height ? "横屏" : "竖屏")
-    if active { return }
-    active = true
-    intro.isHidden = true
-    feed.layer.isHidden = false
-    canvas.layer?.backgroundColor = NSColor.black.cgColor
-    focus()
-    reveal()
-    if !fullscreen { frame.toggleFullScreen(nil) }
-  }
-  func layout() {
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    feed.layer.frame = Placement.frame(
-      surface: surface, content: content, view: canvas.bounds.size,
-      mode: Sizing(rawValue: sizes.selectedSegment) ?? .fit, zoom: zoom)
-    CATransaction.commit()
+  func show(_ size: CGSize) {
+    let first = !session
+    let rotation = (phoneSize.width > phoneSize.height) != (size.width > size.height)
+    phoneSize = size
+    updateReadout()
+    if first || rotation {
+      zoom = 1
+      sizes.selectedSegment = 0
+      applyMode()
+    }
+    guard first else { return }
+    session = true
+    title.stringValue = "镜像已连接"
+    desc.stringValue = "键盘直接输入到苹果镜像。选择「原像素」可以减少文字缩放。\n点大屏回到苹果原窗，选中输入框，再点右下角「回到大屏」。"
+    updateReadout()
+    start.title = "回到大屏"
+    DispatchQueue.main.async { [weak self] in if self?.session == true { self?.expand() } }
   }
   func reveal() {
-    guard active else { return }
+    guard stage.isVisible else { return }
     idle?.invalidate()
     controls.isHidden = false
     idle = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
-      guard let self = self else { return }
-      if self.controls.frame.contains(self.frame.mouseLocationOutsideOfEventStream) {
+      guard let self = self, self.stage.isVisible else { return }
+      if self.controls.frame.contains(self.stage.mouseLocationOutsideOfEventStream) {
         self.reveal()
         return
       }
       self.controls.isHidden = true
-      if self.frame.isKeyWindow { NSCursor.setHiddenUntilMouseMoves(true) }
     }
   }
-  func key(_ k: String) {
-    switch k {
-    case "r":
-      feed.present()
-      return
-    case "tab", "o":
-      original()
-      return
-    case "esc":
-      if fullscreen { frame.toggleFullScreen(nil) }
-      return
-    case "f", " ": frame.toggleFullScreen(nil)
-    case "1", "2", "3":
-      sizes.selectedSegment = (Int(k) ?? 1) - 1
-      zoom = 1
-    case "=", "+": zoom = min(3, zoom + 0.05)
-    case "-": zoom = max(0.5, zoom - 0.05)
-    case "0": zoom = 1
-    default: return
-    }
-    zoomText.stringValue = String(Int((100 * zoom).rounded())) + "%"
-    layout()
-    reveal()
-    frame.makeFirstResponder(canvas)
+  func windowWillClose(_ n: Notification) {
+    if (n.object as? NSWindow) === window { NSApp.terminate(nil) }
   }
-  func applicationWillTerminate(_ notification: Notification) { feed.finish() }
+  func applicationWillTerminate(_ n: Notification) { feed.finish() }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 let app = NSApplication.shared
