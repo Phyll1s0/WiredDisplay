@@ -1,14 +1,26 @@
 # WiredDisplay
 
-**把 iPhone 游戏放到 Mac 大屏上。** 一根 USB 数据线传画面和声音，手柄直接连手机。横屏时能保留两侧的游戏按钮，切换画质也不用重连。
+**Use your Mac as a low-latency, full-screen display for iPhone games over a single USB cable**—with local Metal / Anime4K upscaling, zero third-party dependencies, and an optional companion viewer for Apple's iPhone Mirroring.
 
-A native macOS viewer for iPhone over USB, with local Metal upscaling and an optional viewer for Apple’s iPhone Mirroring. [English guide](Docs/English.md)
+[Quick Start](#quick-start) · [Quality Comparison](#quality-comparison) · [Shortcuts](#keyboard-shortcuts) · [Architecture](#architecture--rendering-pipeline) · [Benchmarks](#benchmarks--reproducible-tests) · [Troubleshooting](#troubleshooting) · [中文说明](Docs/README.zh-CN.md) · [Deep-Dive Post](https://phyll1s0.com/posts/wired-display) · [MIT](LICENSE)
 
-[快速开始](#快速开始) · [画质对比](#画质对比) · [快捷键](#快捷键) · [故障排查](#故障排查) · [技术与测试](Docs/Rendering.md) · [MIT](LICENSE)
+---
 
-## 快速开始
+## Overview
 
-需要一台 Mac、能传数据的 USB 线和 Xcode 或 Command Line Tools。发布版提供源码，以下命令在本机编译、签名并打开有线应用。第一次使用开发工具可以先运行 `xcode-select --install`。
+Playing a controller-supported iPhone game at a desk next to a 4K Mac monitor shouldn't require squinting at a phone screen, fiddling with QuickTime previews, or fighting window focus. **WiredDisplay** is a pair of lightweight native macOS apps written in Swift, AppKit, Core Image, and Metal—compiled straight from source with `swiftc`, with no Xcode project overhead, no external packages, and no model downloads at runtime:
+
+| App / Mode | Requirements | iPhone State | What It Does |
+| --- | --- | --- | --- |
+| **Wired Viewer** (`build/有线投屏.app`) | macOS 14+ | Unlocked, screen awake | Streams iPhone video (NV12) and audio over USB, auto-enters full screen, recovers from lock/black frames, and switches aspect/quality modes without reconnecting. |
+| **Local AI Upscaling** (built into Wired Viewer) | Apple GPU family 4+ (Metal nonuniform threadgroups) | Same as above | Runs a single-frame 4-pass Anime4K CNN in `half4` precision directly on the Mac GPU, fused with a halo-clamped local detail pass. All weights are bundled in [`Resources/Upscale.metal`](Resources/Upscale.metal). |
+| **Wireless Companion** (`build/镜像放大.app`) | macOS 15.2+ and hardware supporting [Apple's iPhone Mirroring](https://support.apple.com/en-us/120421) | Locked, near Mac | Captures Apple's iPhone Mirroring window via `SCContentSharingPicker` onto any chosen monitor using a non-activating floating panel so keyboard focus stays in Apple's original window. See [`Docs/Mirroring.md`](Docs/Mirroring.md). |
+
+> **UI language note:** The compiled macOS app bundles currently ship with Simplified Chinese app names (`有线投屏.app` and `镜像放大.app`) and Chinese in-app labels/tooltips. All keyboard shortcuts and behavior below apply identically.
+
+## Quick Start
+
+You need a Mac, a data-capable USB cable, and either Xcode or the Xcode Command Line Tools (`xcode-select --install` if you haven't installed them yet). Releases ship as source; `./build.sh` compiles, embeds procedural SF-Symbol icons and `Upscale.metal`, and ad-hoc signs the `.app` bundle for your Mac's architecture.
 
 ```sh
 git clone https://github.com/Phyll1s0/WiredDisplay.git
@@ -17,71 +29,125 @@ cd WiredDisplay
 open build/有线投屏.app
 ```
 
-1. 退出 QuickTime 的手机预览和苹果「iPhone 镜像」。用 USB 连接一台 iPhone，**解锁并保持亮屏**，按提示信任这台 Mac。
-2. 在手机上打开游戏。收到第一帧后，前台窗口会自动全屏。移动鼠标即可看到底栏，左侧显示输入分辨率。
-3. 按 **1** 保留完整画面，按 **E** 加强小字和轮廓。想看 AI 效果就按 **A**，再按一次返回加强。应用会记住选定的画质。
+1. **Prepare the connection:** Quit QuickTime's iPhone movie preview and Apple's iPhone Mirroring if either is open. Plug in one iPhone via USB, **unlock it and keep the screen awake**, and tap **Trust** when prompted.
+2. **Launch your game:** As soon as the first non-black frame arrives, the viewer automatically enters full screen (when focused). Move the pointer to reveal the bottom HUD—the left readout shows input resolution and active renderer telemetry.
+3. **Tune framing and sharpness:** Press **`1`** (`Fit`) to keep all edge HUD buttons visible, press **`E`** (`Strong`) for crisp small text and outlines, or press **`A`** to toggle **AI Upscaling** back and forth against your previous non-AI setting. Your quality preference persists across launches.
 
-有线应用只需保留一个 `有线投屏.app`。可把它移到「应用程序」文件夹。更换版本前先退出旧窗口。
+You can move `build/有线投屏.app` into `/Applications` (quit any running instance before replacing it). To build both apps (requires a macOS 15.2+ SDK), run `./build.sh`; to build only the wireless companion, run `./build.sh mirror` (produces `build/镜像放大.app`). Set `WIRED_BUILD_DIR` if you want outputs placed somewhere other than `./build`.
 
-| 选择 | 运行要求 | 手机状态 | 画面和操作 |
-| --- | --- | --- | --- |
-| 有线投屏 | macOS 14 或更新版本 | 解锁、亮屏 | Mac 显示画面并播放可用音轨，操作留在手机或手柄 |
-| AI 超分 | 有线投屏，支持 Apple GPU family 4 或更新家族的 Metal 设备 | 同上 | 在 Mac 本地逐帧处理，无需另下模型 |
-| [镜像放大](Docs/Mirroring.md) | macOS 15.2 或更新版本，设备须支持 [Apple 的 iPhone 镜像](https://support.apple.com/zh-cn/120421) | 锁屏、靠近 Mac | 放大选中的镜像窗口，点击和打字在苹果原窗完成 |
+## Quality Comparison
 
-构建两个应用可运行 `./build.sh`，需要 macOS 15.2 或更新版本的 SDK。单独构建无线工具用 `./build.sh mirror`。这两个工具可以分别使用。
+When comparing modes in a game menu, inspect tight gaps inside digits and look for dark ringing along curved icons or light text. The four crops below come directly from the actual GPU pipeline on a synthetic `2556 × 1180` video-range NV12 test card rendered to `3840 × 2160` (`Fit` mode), pixel-replicated 3× (nearest neighbor) so individual pixels stay visible. See [Benchmarks & Reproducible Tests](#benchmarks--reproducible-tests) to regenerate them locally.
 
-## 画质对比
-
-停在有小字的菜单上，先看数字的空隙，再看圆弧和文字周围的暗边。下图是同一张合成测试卡经过实际 GPU 管线后的局部，以最近邻放大 3 倍便于观察。[复现图片及性能测试](Docs/Rendering.md)
-
-| 清晰 · C | 加强 · E |
+| Clear (`C`) | Strong (`E`) |
 | --- | --- |
-| ![清晰档的圆弧和文字](Docs/clear.png) | ![加强档的圆弧和文字](Docs/strong.png) |
-| Lanczos 缩放，轻度锐化亮度边缘 | 边缘对比更高，浅色字周围可能出现深色描边 |
-| **仅 CNN · 实验对照** | **AI 超分 · A** |
-| ![关闭局部锐化的卷积网络输出](Docs/cnn.png) | ![AI 超分加局部锐化](Docs/ai.png) |
-| 基准测试保留这一组，用来观察卷积网络本身的效果 | 在网络重建后增强局部对比，并限制明暗光晕 |
+| ![Clear mode crop showing Lanczos scaling and light luminance sharpening](Docs/clear.png) | ![Strong mode crop showing stronger luminance sharpening and dark halos around glyphs](Docs/strong.png) |
+| Core Image `CILanczosScaleTransform` + light luminance sharpening (`0.36`). | Stronger sharpening (`0.68`); boosts small text contrast, but can introduce dark halos around light strokes. |
+| **CNN Only (Benchmark Baseline)** | **AI Upscale (`A`)** |
+| ![CNN-only crop without the local detail pass](Docs/cnn.png) | ![Full AI upscale crop with halo-clamped local detail pass](Docs/ai.png) |
+| Raw Anime4K CNN x2 S 2×2 residual output with the detail pass disabled (`detail = 0`), kept in benchmarks to isolate the network itself. | Anime4K CNN reconstruction fused with an adaptive, halo-clamped local contrast pass (`detail = 0.50`) that sharpens edges without dark ringing or color fringes. |
 
-- **看重字幕和菜单**，先试加强。看到过重的描边时按 **C** 或 **A**。按 **O** 可查看系统视频层直接显示的原始画面。
-- **确认 AI 是否运行**，看左下角的「AI 运行中」或「AI GPU」。两个方向的放大比例都要超过 1.2 倍，窗口太小时自动使用清晰缩放。硬件或 Metal 编译不支持时不显示 AI 按钮。
-- **看清输入上限**，按 **4** 检查源画面，按 **1** 回来。以 2556 × 1180 为例，在 3840 × 2160 显示器上，完整画面约为 3840 × 1773，上下各留约 194 像素。超分可以调整边缘，游戏原生渲染精度和 USB 输入尺寸由手机决定。
+### Practical notes
 
-## 快捷键
+- **Choosing a mode:** Start with **`A`** (AI) or **`E`** (Strong) for dense HUDs and subtitles. If `E` rings too heavily around light text, switch to **`A`** or **`C`**. Press **`O`** at any time to view the untouched `AVSampleBufferDisplayLayer` output.
+- **When AI engages:** Look at the left status readout (`AI 运行中` / `AI GPU x.x ms`). AI activates only when **both** output width and height exceed `1.2×` the input size, the input stays within `4096 px` per side, the Mac has an Apple GPU family 4+ Metal device, and you are not in Native (`4`) mode. In smaller windows it falls back seamlessly to **Clear**; if a Metal command buffer ever errors, the app falls back to **Original**.
+- **Know the source ceiling:** Press **`4`** (`Native`) to inspect raw 1:1 input pixels, then **`1`** to return. For example, a `2556 × 1180` iPhone 15 Pro landscape feed scales cleanly to `3840 × 1773` on a 4K display with ~194 px letterbox bars top and bottom. Upscaling refines edges and UI legibility, while native game render resolution and USB stream dimensions are controlled by the phone.
 
-先点一下 Mac 投屏窗口。下列快捷键直接按，不用按 Command。
+## Keyboard Shortcuts
 
-| 按键 | 功能 |
+Click the viewer window once so it has focus. Shortcuts are plain single keys (no Command key required; equivalent items are also listed in the Display menu):
+
+| Key | Action |
 | --- | --- |
-| **E** / **C** / **O** | 加强 / 清晰 / 原始 |
-| **A** | 在 AI 超分和上一次选的普通画质之间来回比较 |
-| **Q** | 依次切换所有可用画质 |
-| **1** / **2** / **3** | 等比完整 / 等比裁切 / 拉伸铺满 |
-| **4** | 原像素，空间不足时等比缩小。按 **1** 恢复增强 |
-| **F**、空格或双击 | 切换全屏。按 **Esc** 返回窗口 |
-| **M** / **R** | 静音或恢复声音 / 重新连接 |
+| **`O`** / **`C`** / **`E`** | **Original** (system layer) / **Clear** (`0.36`) / **Strong** (`0.68`) |
+| **`A`** | Toggle **AI Upscale** against your last selected non-AI quality for instant A/B comparison |
+| **`Q`** | Cycle through all available quality modes |
+| **`1`** / **`2`** / **`3`** | **Fit** (full frame, letterboxed) / **Fill** (aspect-preserving crop) / **Stretch** (fill display) |
+| **`4`** | **Native** 1:1 pixels (downscales proportionally if the window is smaller; bypasses enhancement—press **`1`** to re-enable) |
+| **`F`**, **`Space`**, or double-click | Toggle full screen (**`Esc`** exits full screen) |
+| **`M`** / **`R`** | Toggle audio mute / Reconnect USB capture session |
 
-## 手柄怎么连
+## Controller Setup
 
-让手柄与 **iPhone** 配对，在支持手柄的游戏内启用手柄输入。Mac 快捷键只控制投屏窗口，不向手机发送键鼠事件。
+Pair your controller directly with the **iPhone** over Bluetooth and enable controller input inside supported games. WiredDisplay's shortcuts only control the Mac viewer window—it never injects keyboard, mouse, or controller events into iOS.
 
-一套实测组合是 iPhone 15 Pro、飞智八爪鱼 6 Pro 和《绝区零》。在手柄上选择 Switch 模式，在 iPhone 蓝牙中连接 `Pro Controller`。进游戏后打开「设置 → 输入 → UI 布局 → 手柄」。如果 A/B 或 X/Y 的文字提示与印字不同，先按位置核对，再在 iPhone 的游戏控制器设置里按需调整。具体菜单随固件和游戏版本变化。
+**Tested combination:** iPhone 15 Pro + Flydigi Apex 6 Pro + *Zenless Zone Zero*:
+1. Switch the controller to **Switch mode** and pair it as `Pro Controller` in iPhone Bluetooth settings.
+2. In-game, open **Settings → Input → UI Layout → Controller**.
+3. If on-screen A/B or X/Y prompts don't match the physical face labels, verify by button position first and remap as needed in iOS **Settings → General → Game Controller** (exact menus vary by controller firmware and game version).
 
-## 故障排查
+## Architecture & Rendering Pipeline
 
-| 现象 | 先做什么 |
+```text
+iPhone ── USB ── CoreMediaIO / AVFoundation (NV12 preferred, late frames dropped)
+                      ├─ audio ── AVCaptureAudioPreviewOutput
+                      └─ video ── CVPixelBuffer
+                                     ├─ Original / Native ── AVSampleBufferDisplayLayer
+                                     └─ LatestFrame (1-slot) ── PixelView (≤ 2 in-flight GPU jobs)
+                                                                   ├─ Clear / Strong ── Core Image (Lanczos + Sharpen)
+                                                                   └─ AI Upscale ────── Metal CNN (4 passes) + compositeSR
+                                                                                              ↓
+                                                                                        CAMetalLayer
+```
+
+Key design choices (see [`Docs/Rendering.md`](Docs/Rendering.md) for the Chinese technical walkthrough):
+
+- **Strict device scoping & black-frame recovery (`Sources/Stream.swift`):** Enables `kCMIOHardwarePropertyAllowScreenCaptureDevices` and exclusively accepts connected Apple muxed `iOS Device` sources (never Continuity Camera, webcams, or microphones). Keeps `AVSampleBufferDisplayLayer` alive underneath with `DisplayImmediately` so quality switches never reconnect USB. A lightweight sparse brightness check (23 × 31 grid on the luma plane) detects locked/stalled black feeds and automatically retries with bounded backoff (up to 9 s).
+- **Bounded latency without UI stalls (`Sources/LatestFrame.swift`, `Shared/PixelView.swift`):** `LatestFrame` holds at most one pending `CVPixelBuffer` per generation, coalescing bursts so slow redraws never queue stale tasks on the main queue. `PixelView` gates Metal submission with a non-blocking 2-slot `DispatchSemaphore` (`slots.wait(timeout: .now())`), dropping excess frames immediately rather than building a multi-frame backlog.
+- **Single-frame Metal CNN + fused compositor (`Sources/NeuralScaler.swift`, `Resources/Upscale.metal`):** Core Image first converts the phone's YUV buffer into an sRGB `.private` texture so color primaries and video-range metadata stay accurate. Four `3 × 3` `half4` convolution kernels (`conv0`–`conv3`, CReLU activation) run entirely at **input resolution**, writing a 2×2 single-channel `r16Float` luma residual via depth-to-space. Finally, `compositeSR` samples the base RGB + 2× residual directly into the physical display drawable (`CAMetalLayer`) in one pass—avoiding a 4K intermediate texture—and applies a 4-tap Laplacian detail boost gated by local contrast (`smoothstep`) and clamped to the neighborhood min/max range plus a tight margin to prevent halos and color fringes.
+
+### Optional Wireless Companion (`MirrorZoom`)
+
+`./build.sh mirror` builds `build/镜像放大.app` (macOS 15.2+). It uses macOS's native single-window `SCContentSharingPicker` restricted strictly to Apple's iPhone Mirroring process (`com.apple.ScreenContinuity`) and displays the scaled output on any selected monitor inside a `.nonactivatingPanel` floating `NSPanel` (`MirrorZoom/TypingPanel.swift`). Because the panel refuses key/main focus and auto-hides whenever you switch away from iPhone Mirroring, keyboard input goes straight to Apple's window without accessibility permissions or event hooks. Known macOS 26/27 landscape window dimensions (`671×348`, `868×440`, `1293×635` at 1×/2×) can have their 8 pt bezel and 30 pt title bar trimmed automatically (`Shared/Placement.swift`). Full usage notes live in [`Docs/Mirroring.md`](Docs/Mirroring.md).
+
+## Benchmarks & Reproducible Tests
+
+All automated tests run locally on synthetic NV12/BGRA inputs—no physical iPhone is required. A Metal GPU is needed (the CNN tests require an Apple GPU family 4+ device). Close heavy GPU apps before benchmarking.
+
+```sh
+./test.sh                                  # placement math, 4K render/orientation checks, LatestFrame mailbox, short CNN check
+./test.sh --bench                          # 4-path 4K offscreen benchmark (6 warmup + 100 measured frames each, rotated order)
+WIRED_SAMPLE_DIR="$PWD/Docs" ./test.sh --bench  # also regenerates the 4 README comparison PNGs in Docs/
+./test.sh window                           # interactive 90s AppKit orientation & click-retention check (macOS 15.2+)
+```
+
+Representative offscreen 4K measurements from [`Tests/SuperResolution/Bench.swift`](Tests/SuperResolution/Bench.swift) on an **Apple M5** (`2556 × 1180` video-range NV12 → `3840 × 2160` BGRA `Fit` mode, milliseconds):
+
+| Path | GPU Median (ms) | GPU P95 (ms) | Encode-to-Finish Median (ms) |
+| --- | ---: | ---: | ---: |
+| Clear (Core Image Lanczos + `0.36` sharpen) | 5.94 | 7.28 | 19.83 |
+| Strong (Core Image Lanczos + `0.68` sharpen) | 5.52 | 8.57 | 22.66 |
+| CNN Only (`detail = 0`) | 3.05 | 5.11 | 5.55 |
+| AI Upscale (`detail = 0.50`, halo-clamped) | 3.71 | 5.36 | 6.06 |
+
+*Notes:* GPU time is measured from Metal command buffer `gpuStartTime` to `gpuEndTime`. Encode-to-finish also includes CPU encoding, queueing, and synchronous `waitUntilCompleted()` in the benchmark harness (whereas the live app overlaps up to 2 in-flight command buffers). Numbers vary with GPU load, thermals, macOS version, and frame content, and **do not** include controller input, phone rendering, USB transport, or display scanout—do not extrapolate end-to-end latency from GPU frame time alone.
+
+In live use, hover over the GPU readout in the bottom-left HUD to see rolling 90-frame median and P95 stats (skipping 8 warmup frames after each mode switch).
+
+### Verifying Embedded Model Weights
+
+The Metal CNN uses upstream trained parameters from [bloc97/Anime4K v3.2 Upscale CNN x2 S](https://github.com/bloc97/Anime4K/blob/28535a4aff3deb55707a36c2f2d05009e0cb7fb3/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl). Normal building and running need neither Python nor internet access. Maintainers can verify byte-for-byte parity (upstream SHA-256, all 63 `4×4` convolution matrices, 4 bias vectors, and original MIT license header) with Python 3—the script parses numeric coefficients only and never executes the GLSL:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/bloc97/Anime4K/28535a4aff3deb55707a36c2f2d05009e0cb7fb3/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl -o /tmp/WiredDisplay-CNN.glsl
+python3 Tools/import_weights.py /tmp/WiredDisplay-CNN.glsl
+```
+
+Pass `--output /tmp/Upscale.metal` to regenerate a standalone copy from the repository's Metal template.
+
+## Troubleshooting
+
+| Symptom | What to Try |
 | --- | --- |
-| 一直显示「连接 iPhone」或频繁断开 | 用支持数据的线直连 Mac，换一个 USB 口，仍反复断开就换线 |
-| 黑屏或「等待手机画面」 | 解锁、亮屏、打开游戏，等几秒后按 **R**。长时间纯黑的过场也可能触发重试 |
-| 提示无法单独连接 | 只留一台手机，退出其他占用手机视频的应用，再按 **R** |
-| 点不了画质 | 按 **1** 离开原像素模式并确认已连接。改变窗口后再看左下角的实际渲染模式 |
-| 画面只有一部分 | 按 **1**。无线预览请先检查苹果镜像原窗是否完整，详见[无线说明](Docs/Mirroring.md) |
-| 有线投屏时状态栏固定在 09:41 | 部分系统会在采集时显示固定状态栏。断开后查看手机的实际时间 |
+| Stuck on "Connect iPhone" or frequent disconnects | Connect directly to the Mac with a data-capable USB cable, try another port, and swap cables if drops persist. |
+| Black screen or "Waiting for phone display" | Unlock the phone, keep the screen awake, open your game, wait a few seconds, then press **`R`**. Long pure-black cutscenes can also trigger automatic black-frame retry. |
+| "Cannot connect exclusively" / busy state | Keep only one iPhone connected over USB, quit QuickTime previews and Apple's iPhone Mirroring, then press **`R`**. |
+| Quality buttons disabled | Press **`1`** to leave Native (`4`) mode and confirm the stream is live. Resize the window or enter full screen and check the left HUD readout for the active renderer. |
+| Only part of the screen is visible | Press **`1`** (`Fit`). For the wireless companion, verify Apple's original iPhone Mirroring window isn't clipped first—see [`Docs/Mirroring.md`](Docs/Mirroring.md). |
+| iPhone status bar frozen at `09:41` | Some iOS/macOS combinations display Apple's canonical `09:41` status bar during USB screen capture. Disconnect to see the real clock on the phone. |
 
-## 实现与隐私
+## Privacy & License
 
-有线应用通过 CoreMediaIO 和 AVFoundation 读取 Apple 的 USB 屏幕源，优先请求 NV12。增强路径只保留一帧待处理画面，最多两份 GPU 任务同时在途。AI 使用单帧卷积网络，无需等待后续帧。[渲染代码与测试结果](Docs/Rendering.md)
-
-应用不录制、不上传画面或声音，也不修改系统应用。无线工具只接受系统窗口选择器中选定的苹果「iPhone 镜像」窗口。受保护的内容可能无法显示。
-
-项目采用 [MIT 许可证](LICENSE)。AI 路径使用 [bloc97 的 Anime4K v3.2 Upscale CNN x2 S](https://github.com/bloc97/Anime4K/blob/28535a4aff3deb55707a36c2f2d05009e0cb7fb3/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl) 参数，原作者的 MIT 声明保留在 [Metal 源码](Resources/Upscale.metal) 中。
+- **Strictly local:** Neither app records, screenshots, uploads, or transmits video or audio.
+- **No input injection or system modification:** The wired viewer only opens Apple's muxed USB iOS display source; the wireless companion only accepts windows owned by `com.apple.ScreenContinuity` chosen through Apple's system picker. DRM / protected content may remain black.
+- **License:** Released under the [MIT License](LICENSE). The Metal upscaling shader ([`Resources/Upscale.metal`](Resources/Upscale.metal)) embeds parameters and preserves the original MIT license from [bloc97/Anime4K](https://github.com/bloc97/Anime4K/blob/28535a4aff3deb55707a36c2f2d05009e0cb7fb3/glsl/Upscale/Anime4K_Upscale_CNN_x2_S.glsl).

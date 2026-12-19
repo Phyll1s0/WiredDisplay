@@ -1,6 +1,6 @@
 # 从 USB 帧到显示器
 
-[中文首页](../README.md) · [English](English.md) · [无线预览](Mirroring.md)
+[English README](../README.md) · [中文说明](README.zh-CN.md) · [无线预览](Mirroring.md)
 
 ## 数据流
 

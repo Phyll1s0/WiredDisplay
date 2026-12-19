@@ -1,6 +1,6 @@
 # 镜像放大
 
-[返回主页](../README.md) · 运行 `./build.sh mirror`，需要 macOS 15.2 或更新版本。
+[English README](../README.md) · [中文说明](README.zh-CN.md) · 运行 `./build.sh mirror`，需要 macOS 15.2 或更新版本。
 
 ## 连接手机
 
