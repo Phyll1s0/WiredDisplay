@@ -23,7 +23,39 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
   var idle: Timer?
   var session = false, expanded = false
   var phoneSize = CGSize.zero
+  let monitors = NSPopUpButton(frame: .zero, pullsDown: false)
   var target: NSScreen?
+  // Keep the destination independent of the window picker and of which
+  // display currently has keyboard focus. Mirrored monitors share a frame.
+  func refreshMonitors() {
+    let previous = target?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    monitors.removeAllItems()
+    var frames = [CGRect]()
+    for screen in NSScreen.screens where !frames.contains(screen.frame) {
+      let index = frames.count
+      frames.append(screen.frame)
+      let pixels = screen.convertRectToBacking(screen.frame).size
+      let role = index == 0 ? "主屏 · " : ""
+      let name = "\(role)\(screen.localizedName)   \(Int(pixels.width)) × \(Int(pixels.height))"
+      let entry = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+      entry.representedObject = screen
+      monitors.menu?.addItem(entry)
+      if let previous,
+        previous
+          == (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
+      {
+        monitors.select(entry)
+      }
+    }
+    if monitors.indexOfSelectedItem < 0 && !frames.isEmpty { monitors.selectItem(at: 0) }
+    monitors.isEnabled = frames.count > 1
+    target = monitors.selectedItem?.representedObject as? NSScreen ?? NSScreen.screens.first
+  }
+  @objc func chooseMonitor() {
+    target = monitors.selectedItem?.representedObject as? NSScreen ?? NSScreen.screens.first
+    updateReadout()
+    sync()
+  }
   var owner: NSRunningApplication? {
     guard let pid = feed.owner, let app = NSRunningApplication(processIdentifier: pid),
       app.bundleIdentifier == mirrorID
@@ -71,7 +103,13 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     start.controlSize = .large
     let buttons = NSStackView(views: [open, start])
     buttons.spacing = 12
-    for v in [icon, title, desc, buttons, hint] { intro.addArrangedSubview(v) }
+    monitors.target = self
+    monitors.action = #selector(chooseMonitor)
+    refreshMonitors()
+    let destination = NSStackView(views: [NSTextField(labelWithString: "全屏显示器"), monitors])
+    destination.spacing = 10
+    monitors.widthAnchor.constraint(lessThanOrEqualToConstant: 420).isActive = true
+    for v in [icon, title, desc, destination, buttons, hint] { intro.addArrangedSubview(v) }
     root.addSubview(intro)
     intro.translatesAutoresizingMaskIntoConstraints = false
     intro.centerXAnchor.constraint(equalTo: root.centerXAnchor).isActive = true
@@ -160,7 +198,6 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     if session {
       expand()
     } else {
-      target = window.screen
       feed.present()
     }
   }
@@ -193,7 +230,6 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     feed.display.flipVertical = flip.state == .on
     feed.display.sharpen = sharpen.state == .on
     feed.display.trim = trim.state == .on
-    updateReadout()
     applyMode()
   }
   func updateReadout() {
@@ -203,12 +239,18 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let size = feed.display.trim ? phone.size : phoneSize
     info.stringValue = "\(Int(size.width)) × \(Int(size.height))"
     if session {
-      hint.stringValue = "来源 \(info.stringValue) 像素 · 切到其他应用时隐藏大屏，关闭此窗口结束。"
+      if let screen = target {
+        let out = screen.convertRectToBacking(screen.frame).size
+        let dest = Placement.target(source: size, view: out, mode: feed.display.mode, zoom: zoom)
+        hint.stringValue =
+          "来源 \(info.stringValue) → 大屏 \(Int(dest.width.rounded())) × \(Int(dest.height.rounded())) 像素 · 切换应用自动隐藏"
+      }
     }
   }
   func applyMode() {
     feed.display.mode = Sizing(rawValue: sizes.selectedSegment) ?? .fit
     feed.display.zoom = zoom
+    updateReadout()
     zoomText.stringValue = String(Int((100 * zoom).rounded())) + "%"
     feed.display.drawFrame()
     reveal()
@@ -234,7 +276,8 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
   @objc func foreground() { sync() }
   @objc func spaceChanged() { sync() }
   @objc func screenChanged() {
-    target = NSScreen.main
+    refreshMonitors()
+    updateReadout()
     sync()
   }
   func sync() {
@@ -249,8 +292,7 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let bounds = screen.frame
     if expanded {
       badge.orderOut(nil)
-      let rect = bounds
-      stage.setFrame(rect, display: true)
+      stage.setFrame(bounds, display: true)
       feed.display.frame = canvas.bounds
       stage.orderFrontRegardless()
       feed.display.drawFrame()
@@ -282,8 +324,8 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     phoneSize = .zero
     flip.state = .off
     feed.display.flipVertical = false
-    title.stringValue = "大屏看手机，键盘直接输入"
-    desc.stringValue = "锁定 iPhone，在苹果的「iPhone 镜像」里连好手机。\n回到这里，选择镜像窗口。需要打字时先在原窗口点选输入框。"
+    title.stringValue = "全屏看游戏，保留完整画面"
+    desc.stringValue = "锁定 iPhone，在苹果的「iPhone 镜像」中打开游戏，把原窗放到最大。\n选择全屏显示器，然后只共享苹果镜像窗口。"
     hint.stringValue = message
     start.title = "选择镜像窗口"
     window.makeKeyAndOrderFront(nil)
@@ -301,7 +343,7 @@ final class ZoomPlayer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     guard first else { return }
     session = true
     title.stringValue = "镜像已连接"
-    desc.stringValue = "键盘直接输入到苹果镜像。选择「原像素」可以减少文字缩放。\n单击画面只显示工具栏。选「原窗点按」操作手机，再点「回到大屏」。"
+    desc.stringValue = "「完整」按比例居中，单击画面可唤出工具栏。\n点按和打字请用苹果原窗。可将原窗移到另一块屏幕，或选「原窗点按」。"
     updateReadout()
     start.title = "回到大屏"
     DispatchQueue.main.async { [weak self] in if self?.session == true { self?.expand() } }

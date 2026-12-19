@@ -24,14 +24,14 @@ struct Placement {
       x: ((view.width - size.width) / 2).rounded(), y: ((view.height - size.height) / 2).rounded(),
       width: size.width, height: size.height)
   }
-  // In the observed macOS 26 presets, the phone is surrounded by 8 pt
+  // In the observed macOS 26 and 27 windows, the phone has 8 pt
   // of bezel and a 30 pt toolbar. Only remove known landscape chrome.
   // Never infer the screen edges from dark pixels in a game or cutscene.
   static func phone(in window: CGRect) -> CGRect {
     let w = window.width
     let h = window.height
     for k in [CGFloat(1), 2] {
-      let known = [(CGFloat(671), CGFloat(348)), (868, 440)]
+      let known = [(CGFloat(671), CGFloat(348)), (868, 440), (1293, 635)]
       guard known.contains(where: { abs(w - $0.0 * k) <= 1 && abs(h - $0.1 * k) <= 1 }) else {
         continue
       }

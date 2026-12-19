@@ -62,7 +62,10 @@ final class WindowFeed: NSObject, SCContentSharingPickerObserver, SCStreamDelega
     let config = SCStreamConfiguration()
     let pointSize = filter.contentRect.size
     let natural = max(pointSize.width, pointSize.height) * CGFloat(filter.pointPixelScale)
-    let side = min(4096, max(2048, Int(ceil(natural / 2)) * 2))
+    // Reserve enough space for the maximum iPhone 15 Pro landscape
+    // window on macOS 27 even when sharing starts in portrait.
+    let minimum = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 ? 2586 : 2048
+    let side = min(4096, max(minimum, Int(ceil(natural / 2)) * 2))
     config.width = side
     config.height = side
     config.captureResolution = .best
