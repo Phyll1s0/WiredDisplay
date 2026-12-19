@@ -6,8 +6,8 @@
 <key>CFBundleIdentifier</key><string>local.ios.wired-display</string>
 <key>CFBundleExecutable</key><string>WiredDisplay</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.5.0</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>CFBundleIconFile</key><string>WiredDisplay</string>

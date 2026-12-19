@@ -67,6 +67,7 @@ import Foundation
     precondition(Placement.crop(area: landscape, scale: 2, surface: box) == landscape)
     precondition(Placement.target(source: .zero, view: box, mode: .fit) == .zero)
     FrameRendererTests.run()
+    WiredTests.run()
     print("PASS: portrait and landscape bounds, backing pixels, aspect ratios and centering")
   }
 }

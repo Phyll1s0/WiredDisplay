@@ -5,7 +5,7 @@ enum FrameRenderer {
   // uses a lower-left origin. Convert once before scaling to display pixels.
   static func make(
     source: CIImage, area: CGRect, screen: CGRect, mode: Sizing, zoom: CGFloat, sharp: Bool,
-    flipVertical: Bool = false
+    flipVertical: Bool = false, strength: CGFloat = 0.32
   ) -> CIImage? {
     let crop = CGRect(
       x: area.minX, y: source.extent.height - area.maxY, width: area.width, height: area.height
@@ -26,7 +26,7 @@ enum FrameRenderer {
       ).cropped(to: size)
       if sharp && min(sx, sy) > 1.05 {
         resized = resized.clampedToExtent().applyingFilter(
-          "CISharpenLuminance", parameters: [kCIInputSharpnessKey: 0.32]
+          "CISharpenLuminance", parameters: [kCIInputSharpnessKey: strength]
         ).cropped(to: size)
       }
     }

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-output="$PWD/build"
+output="${WIRED_BUILD_DIR:-$PWD/build}"
 mkdir -p "$output"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/WiredDisplay.XXXXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -12,7 +12,11 @@ build_app() {
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   xcrun swift Tools/Icon.swift "$tmp/$executable.iconset" "$executable"
   iconutil -c icns "$tmp/$executable.iconset" -o "$app/Contents/Resources/$executable.icns"
+  cp LICENSE "$app/Contents/Resources/"
   cp "$plist" "$app/Contents/Info.plist"
+  if [[ "$executable" == WiredDisplay ]]; then
+    cp Resources/Upscale.metal "$app/Contents/Resources/"
+  fi
   xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos$version" -O Shared/*.swift "$sources"/*.swift -o "$app/Contents/MacOS/$executable"
   codesign --force --sign - "$app"
   codesign --verify --strict "$app"

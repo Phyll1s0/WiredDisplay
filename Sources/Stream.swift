@@ -10,6 +10,7 @@ enum Feed: Equatable {
 }
 final class Stream: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
   let layer = AVSampleBufferDisplayLayer()
+  let frames = LatestFrame()
   private let queue = DispatchQueue(label: "local.display.ios", qos: .userInteractive)
   private var session: AVCaptureSession?
   private var video: AVCaptureVideoDataOutput?
@@ -222,5 +223,6 @@ final class Stream: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
           CVPixelBufferGetWidth(p), CVPixelBufferGetHeight(p),
           speaker?.connection(with: .audio) != nil))
     }
+    if good { frames.offer(p) }
   }
 }

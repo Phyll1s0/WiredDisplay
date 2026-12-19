@@ -23,7 +23,8 @@ final class Surface: NSView {
       return
     }
     if let k = event.charactersIgnoringModifiers?.lowercased(),
-      ["r", "f", "m", "1", "2", "3", " ", "=", "+", "-", "0", "o"].contains(k)
+      ["r", "f", "m", "q", "a", "e", "c", "1", "2", "3", "4", " ", "=", "+", "-", "0", "o"]
+        .contains(k)
     {
       if !event.isARepeat { press?(k) }
       return
