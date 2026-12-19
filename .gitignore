@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+build/
+*.xcuserstate
+*.app/
+*.icns
+*.iconset/
+*.zip

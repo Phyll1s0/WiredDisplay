@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>有线投屏</string>
+<key>CFBundleDisplayName</key><string>有线投屏</string>
+<key>CFBundleIdentifier</key><string>local.ios.wired-display</string>
+<key>CFBundleExecutable</key><string>WiredDisplay</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>CFBundleIconFile</key><string>WiredDisplay</string>
+<key>NSCameraUsageDescription</key><string>通过有线连接显示 iPhone 屏幕，不使用摄像头，不保存画面。</string>
+<key>NSMicrophoneUsageDescription</key><string>通过数据线播放 iPhone 的声音，不使用麦克风，不保存声音。</string>
+</dict></plist>
