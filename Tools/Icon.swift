@@ -1,6 +1,7 @@
 import AppKit
 
 let directory = CommandLine.arguments[1]
+let wireless = CommandLine.arguments.last == "MirrorZoom"
 try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
 for dim in [16, 32, 128, 256, 512] {
   for scale in [1, 2] {
@@ -20,7 +21,10 @@ for dim in [16, 32, 128, 256, 512] {
         in: shape, angle: 260)
     let config = NSImage.SymbolConfiguration(pointSize: 410, weight: .medium).applying(
       .init(paletteColors: [.white, NSColor(srgbRed: 0.33, green: 0.96, blue: 0.77, alpha: 1)]))
-    let im = NSImage(systemSymbolName: "macbook.and.iphone", accessibilityDescription: nil)!
+    let im = NSImage(
+      systemSymbolName: wireless
+        ? "arrow.up.left.and.arrow.down.right.rectangle" : "macbook.and.iphone",
+      accessibilityDescription: nil)!
       .withSymbolConfiguration(config)!
     let h = 650 * im.size.height / im.size.width
     im.draw(in: NSRect(x: 187, y: 512 - h / 2, width: 650, height: h))
